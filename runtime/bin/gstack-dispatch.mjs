@@ -65,6 +65,7 @@ Safety & Swarm hardware locks:
   gstack freeze set <dir>              Global directory edit lock (enforced by PreToolUse hook)
   gstack unfreeze                      Remove global directory edit lock
   gstack swarm-lock <subcmd>           Zero-trust per-worker /swarm file lock & session freeze
+  gstack test-matrix <subcmd>          Exhaustive UI/button test ledger & dual-env (local + server) gate
 
 Engineering & Ledger CLIs (170+ tools in bin/):
   gstack doctor | paths | config | wtree | gate-diff | diff-scope | state-matrix
@@ -144,6 +145,7 @@ if (sub === 'cso') {
 }
 if (sub === 'slop-diff') run(BUN_BIN, ['--no-env-file', `--config=${BUN_CFG}`, path.join(GSTACK_ROOT, 'scripts', 'slop-diff.ts'), ...rest]);
 if (sub === 'swarm-lock') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-swarm-lock.mjs'), ...rest]);
+if (sub === 'test-matrix' || sub === 'qa-matrix') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-test-matrix.mjs'), ...rest]);
 if (sub === 'freeze') {
   const action = rest[0] === 'set' ? ['set', rest[1] || process.cwd()] : rest;
   run(BASH_BIN, [toMsysPath(path.join(GSTACK_ROOT, 'freeze', 'bin', 'freeze-state.sh')), ...action]);

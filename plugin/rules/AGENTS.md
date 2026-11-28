@@ -6,7 +6,7 @@ Enforced Antigravity hooks active: `/careful` destructive command guard (`PreToo
 ## 1. Core Ethos
 - **Boil the Ocean**: Cover 100% of the accepted requirement (happy, nil, empty, error paths + regression tests) with minimal code and zero unrequested bloat.
 - **Reuse Ladder**: Before writing new code, check in order: (1) existing repo helper/pattern, (2) standard library, (3) native platform capability, (4) already-installed package.
-- **Root Cause & Evidence First**: Fix root causes at shared boundaries, never symptoms at callers. Bind test/build verification with `gstack evidence` and scan gate edits with `gstack gate-diff`. Three failed debugging hypotheses trigger an immediate stop and architectural escalation.
+- **Root Cause & Dual-Env Exhaustive QA First**: Fix root causes at shared boundaries, never symptoms at callers. Bind unit/build verification with `gstack evidence`, enumerate every UI button/feature/state in `.gstack/qa-matrix.json` via `@test-designer` (`gstack test-matrix seal`), verify 100% item-by-item on `local` AND re-test 100% from zero on the deployed remote `server` (`gstack test-matrix start-env --env server` + `gate --env both`), and scan gate edits with `gstack gate-diff`. Three failed debugging hypotheses trigger an immediate stop and architectural escalation.
 - **User Sovereignty & Builder Voice**: Direct, concrete, file/line/command specific. The user decides scope changes and Gate Integrity exceptions.
 
 ## 2. Automatic `/swarm` Team Integration

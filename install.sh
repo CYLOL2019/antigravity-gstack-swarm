@@ -29,8 +29,9 @@ fi
 echo "==> [3/6] Injecting Antigravity Full-Tier Host & Zero-Trust Swarm Lock Engine..."
 cp -f "$REPO_ROOT/runtime/hosts/agy.ts" "$GSTACK_DEST/hosts/agy.ts"
 cp -f "$REPO_ROOT/runtime/bin/gstack-swarm-lock.mjs" "$GSTACK_DEST/bin/gstack-swarm-lock.mjs"
+cp -f "$REPO_ROOT/runtime/bin/gstack-test-matrix.mjs" "$GSTACK_DEST/bin/gstack-test-matrix.mjs"
 cp -f "$REPO_ROOT/runtime/bin/gstack-dispatch.mjs" "$GSTACK_DEST/bin/gstack-dispatch.mjs"
-chmod +x "$GSTACK_DEST/bin/gstack-swarm-lock.mjs" "$GSTACK_DEST/bin/gstack-dispatch.mjs"
+chmod +x "$GSTACK_DEST/bin/gstack-swarm-lock.mjs" "$GSTACK_DEST/bin/gstack-test-matrix.mjs" "$GSTACK_DEST/bin/gstack-dispatch.mjs"
 
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/gstack" <<'EOF'

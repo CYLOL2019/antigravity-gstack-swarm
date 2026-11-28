@@ -1,30 +1,38 @@
 {
   "pm-ceo": {
-    "allow": ["docs/specs/**", "README.md", "TODOS.md"],
-    "deny": ["src/**"]
+    "allow": ["docs/specs/**"],
+    "deny": ["src/**", "tests/**", ".gstack/qa-matrix.json"]
   },
   "ux-designer": {
-    "allow": ["DESIGN.md", "docs/specs/**", "src/styles/**"],
-    "deny": ["src/server/**", "src/api/**"]
+    "allow": ["DESIGN.md", "docs/design/**"],
+    "deny": ["src/server/**", ".gstack/qa-matrix.json"]
   },
   "architect": {
-    "allow": ["docs/specs/**", "src/shared/**", "package.json", "tsconfig.json", ".gstack/**"],
-    "deny": []
+    "allow": ["docs/specs/**", "src/shared/**", ".gstack/swarm-ownership.json", "package.json", "tsconfig.json", ".env.example"],
+    "deny": [".gstack/qa-matrix.json"]
   },
   "be-dev": {
-    "allow": ["src/server/**", "src/api/**", "src/db/**", "tests/api/**"],
-    "deny": ["src/client/**", "src/components/**"]
+    "allow": ["src/server/**", "tests/api/**"],
+    "deny": ["src/client/**", ".gstack/qa-matrix.json"]
   },
   "fe-dev": {
-    "allow": ["src/client/**", "src/components/**", "src/pages/**", "tests/ui/**"],
-    "deny": ["src/server/**", "src/db/**"]
+    "allow": ["src/client/**", "tests/ui/**"],
+    "deny": ["src/server/**", ".gstack/qa-matrix.json"]
   },
-  "qa-lead": {
-    "allow": [".gstack/qa-reports/**", "tests/**"],
-    "deny": ["src/**"]
+  "test-designer": {
+    "allow": [".gstack/qa-matrix.json", "docs/qa/**"],
+    "deny": ["src/**", "tests/**"]
+  },
+  "qa-tester": {
+    "allow": ["docs/qa/**", "tests/e2e/**"],
+    "deny": ["src/**", ".gstack/qa-matrix.json"]
+  },
+  "prod-tester": {
+    "allow": ["docs/qa/**"],
+    "deny": ["src/**", "tests/**", ".gstack/qa-matrix.json"]
   },
   "reviewer-cso": {
-    "allow": [".gstack/**", "CHANGELOG.md", "README.md"],
-    "deny": ["src/**"]
+    "allow": [".gstack/**"],
+    "deny": ["src/**", ".gstack/qa-matrix.json"]
   }
 }
