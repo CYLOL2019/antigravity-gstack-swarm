@@ -1,5 +1,7 @@
 /**
- * Windows-only: keep the `gstack browse` daemon alive across Antigravity `run_command` calls.
+ * Windows-only: keep the `gstack browse` daemon alive across agent command calls
+ * (Antigravity `run_command`, Claude Code `Bash` / `PowerShell`).
+ * Canonical copy: shared/hooks/ -- edit there, then run `node scripts/sync-shared.mjs`.
  *
  * On Windows, Antigravity kills a command's whole process tree when the command
  * ends. The browse CLI starts its daemon detached, which is enough on macOS and
@@ -76,18 +78,17 @@ function log(line) {
 }
 
 /**
- * Called by the run_command PreToolUse hook with the raw payload. Never throws,
- * never writes to stdout, and returns quickly when there is nothing to do.
+ * Called by the PreToolUse command hooks (Antigravity `run_command`, Claude Code `Bash` / `PowerShell`)
+ * with the command line and its working directory. Never throws, never writes to stdout, and
+ * returns quickly when there is nothing to do.
  */
-export async function warmBrowseDaemon(rawPayload, { platformIsWindows = IS_WIN, env = process.env } = {}) {
+export async function warmBrowseDaemonFor(cmd, cwdIn, { platformIsWindows = IS_WIN, env = process.env } = {}) {
   try {
     if (!platformIsWindows) return 'skip:not-windows';
-    if (['off', 'no', 'false', '0'].includes((env.GSTACK_WIN_BROWSE_WARMUP || '').trim().toLowerCase())) return 'skip:disabled';
-    const payload = JSON.parse(rawPayload || '{}');
-    const cmd = payload?.toolCall?.args?.CommandLine;
+    if (warmupDisabled(env)) return 'skip:disabled';
     if (!commandUsesBrowse(cmd)) return 'skip:no-browse';
 
-    const cwd = payload?.toolCall?.args?.Cwd || payload?.cwd || process.cwd();
+    const cwd = cwdIn || process.cwd();
     if (!fs.existsSync(cwd)) return 'skip:no-cwd';
     const browseExe = path.join(gstackRoot(), 'browse', 'dist', 'browse.exe');
     if (!fs.existsSync(browseExe)) return 'skip:no-browse-exe';
@@ -113,4 +114,27 @@ export async function warmBrowseDaemon(rawPayload, { platformIsWindows = IS_WIN,
     log(`error ${err instanceof Error ? err.message : String(err)}`);
     return 'fail:error';
   }
+}
+
+function warmupDisabled(env) {
+  return ['off', 'no', 'false', '0'].includes((env.GSTACK_WIN_BROWSE_WARMUP || '').trim().toLowerCase());
+}
+
+/** Antigravity `run_command` payload entry point (raw hook stdin). Same answers as warmBrowseDaemonFor. */
+export async function warmBrowseDaemon(rawPayload, opts = {}) {
+  let payload;
+  try {
+    payload = JSON.parse(rawPayload || '{}');
+  } catch (err) {
+    const { platformIsWindows = IS_WIN, env = process.env } = opts;
+    if (!platformIsWindows) return 'skip:not-windows';
+    if (warmupDisabled(env)) return 'skip:disabled';
+    log(`error ${err instanceof Error ? err.message : String(err)}`);
+    return 'fail:error';
+  }
+  return warmBrowseDaemonFor(
+    payload?.toolCall?.args?.CommandLine,
+    payload?.toolCall?.args?.Cwd || payload?.cwd,
+    opts,
+  );
 }

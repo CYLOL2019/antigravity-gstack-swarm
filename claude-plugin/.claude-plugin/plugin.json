@@ -1,0 +1,14 @@
+{
+  "name": "gstack-swarm",
+  "displayName": "GStack Swarm (Claude Code hooks)",
+  "version": "1.2.0",
+  "description": "Claude Code side of antigravity-gstack-swarm: the same enforced hooks as the Antigravity plugin (/careful destructive-command guard, swarm role locks by agent_type + /freeze, gstack skill routing, skill contract gate). Skills and role agents install separately into ~/.claude so otto can carry them.",
+  "author": {
+    "name": "cxbrucewayen (adapted from Garry Tan's gstack)",
+    "url": "https://github.com/cxbrucewayen/antigravity-gstack-swarm"
+  },
+  "homepage": "https://github.com/cxbrucewayen/antigravity-gstack-swarm",
+  "repository": "https://github.com/cxbrucewayen/antigravity-gstack-swarm",
+  "license": "MIT",
+  "keywords": ["gstack", "swarm", "hooks", "careful", "freeze", "multi-agent"]
+}

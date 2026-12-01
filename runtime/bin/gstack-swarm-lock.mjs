@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * gstack-swarm-lock — Zero-Trust Hardware File-Ownership & Session-Freeze Engine for Antigravity /swarm.
+ * gstack-swarm-lock — Zero-Trust File-Ownership & Session-Freeze Engine for gstack swarms.
+ * Shared by both hosts: Antigravity /swarm workers (one conversation per worker, role read from the
+ * transcript) and Claude Code teammates/subagents (role read from the hook's `agent_type`,
+ * `gstack-<role>`). Same rules, same files, same CLI on both.
  *
  * Capabilities:
  *   1. Explicit per-conversation locks: `~/.gstack/swarm-locks/<conversationId>.json`
@@ -10,11 +13,16 @@
  *      - `pm-ceo` / `pm-*`: cannot edit implementation code (`*.ts/js/py/go/rs/java/...`).
  *      - `qa-lead` / `qa-*` / `reviewer-*`: Verifiers can write `.gstack/**` and `tests/**`, never `src/**` product code.
  *   5. Session-scoped `/freeze` (`~/.gstack/freeze-sessions/<conversationId>.txt`) so parallel Swarm workers never freeze each other.
+ *   6. Role-keyed locks and freezes (`swarm-locks/role-<role>.json`, `freeze-sessions/role-<role>.txt`) for hosts
+ *      where a worker cannot know its own conversation id (Claude Code subagents / in-process teammates).
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+/** 2 = role-keyed locks/freezes + `role` / `extraAllowedRoots` options. Hooks skip older copies. */
+export const ENGINE_VERSION = 2;
 
 export function stateRoot() {
   return process.env.GSTACK_STATE_ROOT || process.env.GSTACK_HOME || path.join(os.homedir(), '.gstack');
@@ -84,6 +92,34 @@ export function detectSwarmWorkerRole(conversationId, transcriptPath) {
   return detected;
 }
 
+/** Claude Code: agent types `gstack-<role>` (the gstack-swarm role definitions) are swarm roles. */
+export function roleFromAgentType(agentType) {
+  if (typeof agentType !== 'string') return null;
+  const m = /^gstack-([a-z0-9][a-z0-9_-]{1,40})$/i.exec(agentType.trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+function safeKey(s) {
+  return String(s).replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
+export function roleKey(role) {
+  return `role-${safeKey(String(role).replace(/^@/, '').toLowerCase())}`;
+}
+
+function frozenOutside(key, normFile, baseDir, filePath, unfreezeCmd) {
+  const sessFreeze = path.join(stateRoot(), 'freeze-sessions', `${key}.txt`);
+  if (!fs.existsSync(sessFreeze)) return null;
+  const frozenDir = normalizePosix(fs.readFileSync(sessFreeze, 'utf8').trim(), baseDir).replace(/\/+$/, '');
+  if (frozenDir && normFile !== frozenDir && !normFile.startsWith(frozenDir + '/')) {
+    return {
+      allowed: false,
+      reason: `[gstack session-freeze] Blocked: "${filePath}" is outside this session's frozen directory "${frozenDir}". Run "${unfreezeCmd}" when done.`,
+    };
+  }
+  return null;
+}
+
 const CODE_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|c|cpp|h|hpp|vue|svelte|rb|php|swift)$/i;
 
 function applyRule(rule, workerLabel, normFile, rawPath, baseDir) {
@@ -110,7 +146,17 @@ function applyRule(rule, workerLabel, normFile, rawPath, baseDir) {
   return { allowed: true };
 }
 
-export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, cwd }) {
+/**
+ * @param {object} o
+ * @param {string} [o.conversationId] Antigravity conversation id / Claude Code agent_id or session_id.
+ * @param {string} [o.transcriptPath] Antigravity transcript (role auto-detection). Ignored when `role` is given.
+ * @param {string} o.filePath
+ * @param {string} [o.cwd]
+ * @param {string|null} [o.role] Role already known by the host (Claude Code: roleFromAgentType(agent_type)).
+ *   `null` = known to be no swarm role; `undefined` = detect from the transcript (Antigravity).
+ * @param {string[]} [o.extraAllowedRoots] Host scratch areas that are always writable (Claude Code plans/memory).
+ */
+export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, cwd, role: knownRole, extraAllowedRoots = [] }) {
   if (!filePath) return { allowed: true };
   const baseDir = cwd || process.cwd();
   const normFile = normalizePosix(filePath, baseDir);
@@ -121,19 +167,24 @@ export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, 
   if (normFile.startsWith(appData + '/') || normFile.startsWith(gstackState + '/')) {
     return { allowed: true };
   }
+  for (const extra of extraAllowedRoots) {
+    if (extra && normFile.startsWith(normalizePosix(extra).replace(/\/+$/, '') + '/')) return { allowed: true };
+  }
 
   // 1. Session-scoped /freeze (`~/.gstack/freeze-sessions/<conversationId>.txt`)
   if (conversationId) {
-    const sessFreeze = path.join(stateRoot(), 'freeze-sessions', `${conversationId.replace(/[^a-zA-Z0-9._-]/g, '_')}.txt`);
-    if (fs.existsSync(sessFreeze)) {
-      const frozenDir = normalizePosix(fs.readFileSync(sessFreeze, 'utf8').trim(), baseDir).replace(/\/+$/, '');
-      if (frozenDir && normFile !== frozenDir && !normFile.startsWith(frozenDir + '/')) {
-        return {
-          allowed: false,
-          reason: `[gstack session-freeze] Blocked: "${filePath}" is outside this session's frozen directory "${frozenDir}". Run "gstack swarm-lock unfreeze-session --session ${conversationId}" when done.`,
-        };
-      }
-    }
+    const blocked = frozenOutside(safeKey(conversationId), normFile, baseDir, filePath,
+      `gstack swarm-lock unfreeze-session --session ${conversationId}`);
+    if (blocked) return blocked;
+  }
+
+  const role = knownRole !== undefined ? knownRole : detectSwarmWorkerRole(conversationId, transcriptPath);
+
+  // 1b. Role-keyed /freeze (`~/.gstack/freeze-sessions/role-<role>.txt`)
+  if (role) {
+    const blocked = frozenOutside(roleKey(role), normFile, baseDir, filePath,
+      `gstack swarm-lock unfreeze-session --role ${role}`);
+    if (blocked) return blocked;
   }
 
   // 2. Explicit per-conversation Swarm lock
@@ -148,8 +199,18 @@ export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, 
     }
   }
 
-  // 3. Auto-detect Swarm worker role from transcriptPath + project `.gstack/swarm-ownership.json`
-  const role = detectSwarmWorkerRole(conversationId, transcriptPath);
+  // 2b. Explicit role-keyed Swarm lock (`gstack swarm-lock set --role <role>`)
+  if (role) {
+    const roleLock = path.join(stateRoot(), 'swarm-locks', `${roleKey(role)}.json`);
+    if (fs.existsSync(roleLock)) {
+      let rule;
+      try { rule = JSON.parse(fs.readFileSync(roleLock, 'utf8')); }
+      catch { return { allowed: false, reason: `[gstack-swarm-lock] Corrupt lock file ${roleLock} (fail closed).` }; }
+      return applyRule(rule, rule.worker || role, normFile, filePath, baseDir);
+    }
+  }
+
+  // 3. Swarm worker role (detected from transcriptPath, or given by the host) + project `.gstack/swarm-ownership.json`
   if (!role) return { allowed: true };
 
   const repoOwnershipFile = path.join(baseDir, '.gstack', 'swarm-ownership.json');
@@ -201,14 +262,15 @@ const isMain = process.argv[1] && (import.meta.url === pathToFileURL(path.resolv
 if (isMain) {
   const [cmd, ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
+  const roleFlag = typeof flags.role === 'string' ? flags.role.replace(/^@/, '').toLowerCase() : '';
   if (cmd === 'set') {
-    const id = String(flags.id || process.env.ANTIGRAVITY_CONVERSATION_ID || '');
-    if (!id) { console.error('Usage: gstack swarm-lock set --id <conversationId> --allow "dir1/**,dir2/**" [--deny "dir3/**"] [--worker <name>] [--cwd <dir>]'); process.exit(2); }
+    const id = roleFlag ? roleKey(roleFlag) : String(flags.id || process.env.ANTIGRAVITY_CONVERSATION_ID || '');
+    if (!id) { console.error('Usage: gstack swarm-lock set (--id <conversationId> | --role <role>) --allow "dir1/**,dir2/**" [--deny "dir3/**"] [--worker <name>] [--cwd <dir>]'); process.exit(2); }
     const allow = flags.allow ? String(flags.allow).split(',').map(s => s.trim()).filter(Boolean) : [];
     const deny = flags.deny ? String(flags.deny).split(',').map(s => s.trim()).filter(Boolean) : [];
     const record = {
       id,
-      worker: flags.worker || id,
+      worker: flags.worker || roleFlag || id,
       cwd: path.resolve(String(flags.cwd || process.cwd())),
       allow,
       deny,
@@ -218,14 +280,14 @@ if (isMain) {
     fs.writeFileSync(f, JSON.stringify(record, null, 2));
     console.log(`SWARM_LOCK_SET: ${f} (allow=${allow.join('|') || '*'} deny=${deny.join('|') || 'none'})`);
   } else if (cmd === 'freeze-session') {
-    const id = String(flags.session || flags.id || '');
+    const id = roleFlag ? roleKey(roleFlag) : String(flags.session || flags.id || '');
     const targetDir = String(flags.dir || rest[0] || process.cwd());
-    if (!id) { console.error('Usage: gstack swarm-lock freeze-session --session <conversationId> --dir <path>'); process.exit(2); }
+    if (!id) { console.error('Usage: gstack swarm-lock freeze-session (--session <conversationId> | --role <role>) --dir <path>'); process.exit(2); }
     const f = path.join(freezeSessionsDir(), `${id.replace(/[^a-zA-Z0-9._-]/g, '_')}.txt`);
     fs.writeFileSync(f, path.resolve(targetDir) + '\n');
-    console.log(`SESSION_FREEZE_SET: session=${id} dir=${path.resolve(targetDir)}`);
+    console.log(`SESSION_FREEZE_SET: ${roleFlag ? `role=${roleFlag}` : `session=${id}`} dir=${path.resolve(targetDir)}`);
   } else if (cmd === 'unfreeze-session') {
-    const id = String(flags.session || flags.id || '');
+    const id = roleFlag ? roleKey(roleFlag) : String(flags.session || flags.id || '');
     if (flags.all) {
       for (const e of fs.readdirSync(freezeSessionsDir())) fs.unlinkSync(path.join(freezeSessionsDir(), e));
       console.log('SESSION_FREEZE_CLEARED: all');
@@ -239,12 +301,13 @@ if (isMain) {
     if (flags.all) {
       for (const e of fs.readdirSync(dir)) if (e.endsWith('.json')) fs.unlinkSync(path.join(dir, e));
       console.log('SWARM_LOCK_CLEARED: all');
-    } else if (flags.id) {
-      const f = path.join(dir, `${String(flags.id).replace(/[^a-zA-Z0-9._-]/g, '_')}.json`);
+    } else if (flags.id || roleFlag) {
+      const key = roleFlag ? roleKey(roleFlag) : String(flags.id).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const f = path.join(dir, `${key}.json`);
       if (fs.existsSync(f)) fs.unlinkSync(f);
-      console.log(`SWARM_LOCK_CLEARED: ${flags.id}`);
+      console.log(`SWARM_LOCK_CLEARED: ${roleFlag ? `role=${roleFlag}` : flags.id}`);
     } else {
-      console.error('Usage: gstack swarm-lock clear --id <id> | --all'); process.exit(2);
+      console.error('Usage: gstack swarm-lock clear --id <id> | --role <role> | --all'); process.exit(2);
     }
   } else if (cmd === 'list') {
     const dir = locksDir();
@@ -255,15 +318,17 @@ if (isMain) {
       console.log(`${r.id}\tworker=${r.worker}\tallow=[${(r.allow || []).join(', ')}]\tdeny=[${(r.deny || []).join(', ')}]\tcwd=${r.cwd}`);
     }
   } else if (cmd === 'check') {
+    const agentRole = roleFlag || roleFromAgentType(typeof flags['agent-type'] === 'string' ? flags['agent-type'] : '');
     const res = checkSwarmOwnership({
       conversationId: String(flags.id || ''),
       transcriptPath: flags.transcript ? String(flags.transcript) : undefined,
       filePath: String(flags.file || ''),
       cwd: flags.cwd ? String(flags.cwd) : process.cwd(),
+      ...(agentRole ? { role: agentRole } : {}),
     });
     console.log(JSON.stringify(res));
     process.exit(res.allowed ? 0 : 1);
   } else {
-    console.log('Commands: set | clear | list | check | freeze-session | unfreeze-session');
+    console.log('Commands: set | clear | list | check | freeze-session | unfreeze-session  (each takes --id/--session <conversationId> or --role <role>)');
   }
 }

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://code.claude.com/schema/marketplace.json",
+  "name": "gstack-swarm",
+  "description": "antigravity-gstack-swarm for Claude Code (local directory marketplace; install.ps1 / install.sh register it).",
+  "owner": {
+    "name": "cxbrucewayen",
+    "url": "https://github.com/cxbrucewayen"
+  },
+  "plugins": [
+    {
+      "name": "gstack-swarm",
+      "displayName": "GStack Swarm (Claude Code hooks)",
+      "description": "Enforced gstack hooks for Claude Code, same rules as the Antigravity plugin.",
+      "source": "./claude-plugin",
+      "version": "1.2.0"
+    }
+  ]
+}

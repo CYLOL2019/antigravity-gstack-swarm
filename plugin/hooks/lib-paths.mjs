@@ -1,5 +1,7 @@
 /**
- * Dynamic, zero-hardcode cross-platform path & binary discovery for Antigravity + gstack.
+ * Dynamic, zero-hardcode cross-platform path & binary discovery for gstack hooks.
+ * Shared by the Antigravity plugin (plugin/hooks) and the Claude Code plugin (claude-plugin/hooks).
+ * Canonical copy: shared/hooks/ -- edit there, then run `node scripts/sync-shared.mjs`.
  * Works seamlessly on Windows (PowerShell / CMD / Git Bash), macOS, and Linux.
  */
 import { spawnSync } from 'node:child_process';
@@ -23,6 +25,15 @@ export function stateRoot() {
 
 export function pluginRoot() {
   return process.env.PLUGIN_ROOT || path.join(homeDir(), '.gemini', 'config', 'plugins', 'gstack-swarm');
+}
+
+/** Antigravity skills live in the plugin; Claude Code skills live in ~/.claude/skills/gstack-<name>. */
+export function claudeHome() {
+  return process.env.CLAUDE_CONFIG_DIR || path.join(homeDir(), '.claude');
+}
+
+export function claudeSkillsRoot() {
+  return path.join(claudeHome(), 'skills');
 }
 
 export function toPosixPath(p) {

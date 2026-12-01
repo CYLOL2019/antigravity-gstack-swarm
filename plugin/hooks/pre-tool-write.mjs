@@ -1,21 +1,15 @@
 #!/usr/bin/env node
 /**
  * Antigravity PreToolUse hook for `write_file` & `edit_file`:
- *   1. Enforces Zero-Trust Swarm Role Guards, `.gstack/swarm-ownership.json`, per-worker locks, and session-scoped freeze.
+ *   1. Enforces Zero-Trust Swarm Role Guards, `.gstack/swarm-ownership.json`, per-worker locks, and session-scoped freeze
+ *      (shared lock engine gstack-swarm-lock.mjs; role auto-detected from the worker transcript).
  *   2. Enforces global `gstack freeze` boundary (`~/.gstack/freeze-dir.txt`) via `freeze/bin/check-freeze.sh` (fail-closed).
+ * Same rules as the Claude Code plugin's Write/Edit hook; only payload and answer shapes differ.
  */
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { buildCleanEnv, gstackRoot, homeDir, resolveBash, stateRoot, toMsysPath } from './lib-paths.mjs';
-
-async function loadSwarmChecker() {
-  const installedLock = path.join(gstackRoot(), 'bin', 'gstack-swarm-lock.mjs');
-  const repoFallback = path.resolve(import.meta.dirname, '..', '..', 'runtime', 'bin', 'gstack-swarm-lock.mjs');
-  const target = fs.existsSync(installedLock) ? installedLock : repoFallback;
-  return import(pathToFileURL(target).href);
-}
+import { gstackRoot, homeDir, stateRoot } from './lib-paths.mjs';
+import { loadSwarmChecker, runUpstreamCheck } from './gate-rules.mjs';
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -34,7 +28,7 @@ process.stdin.on('end', async () => {
     const transcriptPath = payload?.transcriptPath || '';
 
     // 1. Check Swarm role ownership & session-scoped freeze
-    const { checkSwarmOwnership } = await loadSwarmChecker();
+    const { checkSwarmOwnership } = await loadSwarmChecker(import.meta.dirname);
     const swarmRes = checkSwarmOwnership({ conversationId, transcriptPath, filePath, cwd });
     if (!swarmRes.allowed) {
       process.stdout.write(JSON.stringify({ decision: 'deny', reason: swarmRes.reason }) + '\n');
@@ -62,29 +56,15 @@ process.stdin.on('end', async () => {
       return;
     }
 
-    const claudeShaped = JSON.stringify({
+    const res = runUpstreamCheck(checkFreeze, {
       tool_name: payload?.toolCall?.name === 'edit_file' ? 'Edit' : 'Write',
       cwd,
       tool_input: { file_path: filePath },
     });
-
-    const r = spawnSync(resolveBash(), [toMsysPath(checkFreeze)], {
-      input: claudeShaped,
-      encoding: 'utf8',
-      timeout: 8000,
-      env: buildCleanEnv(),
-    });
-
-    const out = (r.stdout || '').trim();
-    if (!out || out === '{}') {
-      process.stdout.write('{"decision":"allow"}\n');
-      return;
-    }
-    const parsed = JSON.parse(out);
-    if (parsed?.hookSpecificOutput?.permissionDecision === 'deny') {
+    if (res.decision === 'deny') {
       process.stdout.write(JSON.stringify({
         decision: 'deny',
-        reason: parsed.hookSpecificOutput.permissionDecisionReason || '[gstack freeze] File outside frozen directory.',
+        reason: res.reason || '[gstack freeze] File outside frozen directory.',
       }) + '\n');
       return;
     }

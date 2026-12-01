@@ -140,6 +140,51 @@ Once installed, open any workspace in **Google Antigravity 2.0** and run:
 
 ---
 
+## Claude Code & otto / 在 Claude Code 里用
+
+The same swarm runs in **Claude Code** too: same `gstack-<name>` skills, same eight roles plus `captain-ship`, same hooks and rules, one shared runtime (`~/.gemini/gstack`, pinned in [`runtime/GSTACK_VERSION`](./runtime/GSTACK_VERSION)).
+同一套 swarm 也能在 Claude Code 里跑：技能名、岗位、流程、钩子规则都和 Antigravity 一样，两边共用一份 gstack 运行时。
+
+| 装什么 / What | 装到哪 / Where |
+| :--- | :--- |
+| 64 skills `gstack-<name>` (upstream gstack's Claude render pointed at the shared runtime, plus `gstack-swarm`, `gstack-investigate`) | `~/.claude/skills/` (~5 MB, LF-only, byte-identical on every machine) |
+| 9 role agents `gstack-pm-ceo` … `gstack-captain-ship` | `~/.claude/agents/` |
+| Hooks plugin `gstack-swarm@gstack-swarm` (`/careful` guard, role locks by `agent_type` + `/freeze`, skill routing, contract gate) | Claude Code plugin (local directory marketplace = this repo) |
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File .\install.ps1                 # both hosts (default)
+pwsh -ExecutionPolicy Bypass -File .\install.ps1 -Target claude  # Claude Code only
+pwsh -ExecutionPolicy Bypass -File .\install.ps1 -Target claude -SkipRuntime   # reuse ~/.gemini/gstack as is
+```
+```bash
+bash ./install.sh --target claude      # macOS / Linux
+bash ./install.sh --target server      # otto / CC Desk Tunnel server (see below)
+```
+
+**How to start a team / 怎么开团**：just say it, e.g. `派个团队用 gstack 做：<需求>` or `启动 gstack-swarm 排障组：<报错>` — the `gstack-swarm` skill loads by itself. Single skills: `/gstack-review`, `/gstack-qa`, `/gstack-office-hours` …
+
+**Agent teams** (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`) are off by default and the installer never turns them on. With them on, roles become named teammates that message each other and share a task list (Ctrl+T); without them, `gstack-swarm` runs the same roles as subagents and the lead relays hand-offs. Turn them on per project (not globally — named subagents everywhere would become teammates):
+```json
+// <project>/.claude/settings.json
+{ "env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1" } }
+```
+
+| | Antigravity `/swarm` | Claude Code |
+| :--- | :--- | :--- |
+| Spawn a role | `swarm{action:"add"}` | Agent tool, `name` + `subagent_type: gstack-<role>` |
+| Coordination | board, `@role`, `#seq` | task list + `SendMessage` |
+| Role detection (hooks) | `@role` in the worker transcript | hook input `agent_type` = `gstack-<role>` |
+| One worker's freeze | `swarm-lock freeze-session --session <id>` | `swarm-lock freeze-session --role <role>` |
+| Board monitor | `monitor` | not needed (idle teammates notify the lead) |
+
+Switches are shared by both hosts (`~/.gstack/config.yaml`): `gstack config set destructive_guard|skill_routing|skill_contracts off`.
+
+**otto / CC Desk Tunnel**: Claude Code runs on the server and edits your computers over ssh, so file hooks never fire there. Install the server once with `bash ./install.sh --target server` (source-only runtime so skills load, plus skills and agents for every session, no hooks); `gstack-swarm` then audits role boundaries after each dev wave with `gstack swarm-lock check --role …`. A computer only needs a full runtime when you run gstack's own tools (`browse`, `evidence`, `gate-diff` …) on a project there.
+
+Do **not** also install upstream gstack's Claude flavour into `~/.claude/skills/gstack`: it puts the 1.3 GB runtime there and registers short-named duplicates of every skill. Uninstall everything this repo installed with `uninstall.ps1` / `uninstall.sh` (Claude side alone: `node scripts/install-claude.mjs --uninstall`).
+
+---
+
 ## Running Tests / 运行自动化测试
 
 ```bash
