@@ -185,3 +185,57 @@ export function routeOnce({ host, convId, prompt, skillMdFor }) {
   );
   return { skill, skillMdPath, trigger };
 }
+
+/* ------------------------------------------------------------------ */
+/* Exhaustive QA matrix contracts (Antigravity test-designer / qa-tester) */
+/* ------------------------------------------------------------------ */
+
+export const MATRIX_SKILLS = new Set(['gstack-test-designer', 'gstack-qa-tester']);
+
+async function loadMatrixModule() {
+  const installed = path.join(gstackRoot(), 'bin', 'gstack-test-matrix.mjs');
+  const repoFallback = path.resolve(import.meta.dirname, '..', '..', 'runtime', 'bin', 'gstack-test-matrix.mjs');
+  return import(pathToFileURL(fs.existsSync(installed) ? installed : repoFallback).href);
+}
+
+/**
+ * SKILL_CONTRACT_UNMET reason for `gstack-test-designer` / `gstack-qa-tester`, or '' when met.
+ * `cwd` = project root the host reported ('' when it did not: then only the reported text is checked);
+ * `role` = the worker's role (`prod-tester*` tests the server environment).
+ */
+export async function matrixContractUnmet(loadedSkill, { cwd = '', combinedText = '', role = '' } = {}) {
+  if (loadedSkill === 'gstack-test-designer') {
+    if (!cwd) {
+      return /QA_MATRIX_SEALED|qa-matrix\.json/i.test(combinedText) ? ''
+        : 'SKILL_CONTRACT_UNMET gstack-test-designer: Confirm sealed .gstack/qa-matrix.json path and total test case count before finishing.';
+    }
+    const { defaultMatrixPath, verifySealedIntegrity } = await loadMatrixModule();
+    const matrixFile = defaultMatrixPath(cwd);
+    if (!fs.existsSync(matrixFile)) {
+      return 'SKILL_CONTRACT_UNMET gstack-test-designer: ".gstack/qa-matrix.json" does not exist on disk. Enumerate all UI buttons, forms, states, and server parity checks, write .gstack/qa-matrix.json, and run "gstack test-matrix seal" before finishing.';
+    }
+    const integrity = verifySealedIntegrity(JSON.parse(fs.readFileSync(matrixFile, 'utf8')));
+    return integrity.ok ? '' : `SKILL_CONTRACT_UNMET gstack-test-designer: ${integrity.reason}`;
+  }
+  if (loadedSkill === 'gstack-qa-tester') {
+    const targetEnv = String(role).startsWith('prod-tester') || /QA_ENV:\s*(server|prod|staging)/i.test(combinedText) ? 'server' : 'local';
+    if (!cwd) {
+      return /QA_VERDICT:\s*(PASS|FAIL)/i.test(combinedText) ? ''
+        : 'SKILL_CONTRACT_UNMET gstack-qa-tester: Include explicit "QA_VERDICT: PASS" (after 100% of TC-xxx pass) or "QA_VERDICT: FAIL" (with failing TC-xxx IDs).';
+    }
+    const { defaultMatrixPath, evaluateMatrixGate, summarizeEnv } = await loadMatrixModule();
+    const matrixFile = defaultMatrixPath(cwd);
+    if (!fs.existsSync(matrixFile)) {
+      return 'SKILL_CONTRACT_UNMET gstack-qa-tester: Missing ".gstack/qa-matrix.json". Request @test-designer to generate and seal the test matrix first.';
+    }
+    if (/QA_VERDICT:\s*FAIL|VERDICT:\s*REVISE/i.test(combinedText)) {
+      const sum = summarizeEnv(JSON.parse(fs.readFileSync(matrixFile, 'utf8')), targetEnv);
+      return sum.counts.fail === 0 && sum.counts.blocked === 0
+        ? `SKILL_CONTRACT_UNMET gstack-qa-tester (${targetEnv}): You reported QA_VERDICT: FAIL in text, but 0 failed cases are recorded in .gstack/qa-matrix.json. Record each failing TC-xxx via "gstack test-matrix record --env ${targetEnv} --id <TC-ID> --status FAIL --actual ..." first.`
+        : '';
+    }
+    const gateRes = evaluateMatrixGate(cwd, targetEnv, matrixFile);
+    return gateRes.ok ? '' : `SKILL_CONTRACT_UNMET gstack-qa-tester (${targetEnv} zero-skip gate): Cannot declare QA complete — ${gateRes.reason}`;
+  }
+  return '';
+}

@@ -65,6 +65,7 @@ Safety & Swarm hardware locks:
   gstack unfreeze                      Remove global directory edit lock
   gstack swarm-lock <subcmd>           Zero-trust per-worker /swarm file lock & session freeze
   gstack swarm-run --role <role>       otto: run the shell script on stdin inside the role's sandbox
+  gstack test-matrix <subcmd>          Exhaustive UI/button test ledger & dual-env (local + server) gate
 
 Engineering & Ledger CLIs (170+ tools in bin/):
   gstack doctor | paths | config | wtree | gate-diff | diff-scope | state-matrix
@@ -150,6 +151,7 @@ if (sub === 'slop-diff') run(BUN_BIN, ['--no-env-file', `--config=${BUN_CFG}`, p
 const CALLER_PATH = { GSTACK_CALLER_PATH: process.env.PATH || process.env.Path || '' };
 if (sub === 'swarm-lock') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-swarm-lock.mjs'), ...rest], CALLER_PATH);
 if (sub === 'swarm-run') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-swarm-lock.mjs'), 'run', ...rest], CALLER_PATH);
+if (sub === 'test-matrix' || sub === 'qa-matrix') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-test-matrix.mjs'), ...rest]);
 if (sub === 'freeze') {
   const action = rest[0] === 'set' ? ['set', rest[1] || process.cwd()] : rest;
   run(BASH_BIN, [toMsysPath(path.join(GSTACK_ROOT, 'freeze', 'bin', 'freeze-state.sh')), ...action]);

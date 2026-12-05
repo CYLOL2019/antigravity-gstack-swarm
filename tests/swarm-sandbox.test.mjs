@@ -128,9 +128,9 @@ test('macOS sandbox: real writes agree with checkSwarmOwnership for every role a
       'src/server/a.ts', 'src/server/deep/b.ts', 'src/server/secret/k.ts', 'src/client/c.tsx', 'src/client/c.test.tsx',
       'tests/server/t.test.ts', 'tests/e2e.spec.ts', 'docs/spec.md', 'README.md', 'lib.py', 'package-lock.json',
       'node_modules/pkg/index.js', 'src/client/build/out.js', '.gstack/report.md', '.gstack/swarm-ownership.json',
-      'tsconfig.tsbuildinfo', 'SRC/upper.ts',
+      'tsconfig.tsbuildinfo', 'SRC/upper.ts', '.gstack/qa-matrix.json', 'docs/qa/plan.md', 'docs/test-plan.md',
     ];
-    for (const role of ['be-dev', 'fe-dev', 'qa-lead', 'pm-ceo', 'architect', 'reviewer-cso']) {
+    for (const role of ['be-dev', 'fe-dev', 'fe-dev-1', 'qa-lead', 'qa-tester', 'prod-tester-2', 'test-designer', 'pm-ceo', 'architect', 'reviewer-cso']) {
       const sb = path.join(d.base, `${role}.sb`);
       fs.writeFileSync(sb, renderSandboxProfile(resolveSandboxInputs(role, { root: d.root })));
       for (const rel of paths) {

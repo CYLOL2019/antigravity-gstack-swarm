@@ -7,11 +7,15 @@
  *
  * Capabilities:
  *   1. Explicit per-conversation locks: `~/.gstack/swarm-locks/<conversationId>.json`
- *   2. Automatic `/swarm` worker identity detection from Antigravity `transcriptPath` (`@pm-ceo`, `@qa-lead`, `@be-dev`, etc.)
- *   3. Project-level role ownership table: `<cwd>/.gstack/swarm-ownership.json`
- *   4. Built-in Zero-Trust Swarm Role Invariants:
+ *   2. Automatic `/swarm` worker identity detection from the first message in Antigravity's `transcriptPath` (`@pm-ceo`,
+ *      `@qa-lead`, `@be-dev`, etc.), with coordinator immunity (a `/swarm` coordinator is never a restricted worker)
+ *      and shard normalization (`fe-dev-1` -> `fe-dev`, `qa-tester-1` -> `qa-tester`).
+ *   3. Project-level role ownership table: `<cwd>/.gstack/swarm-ownership.json` (with shard fallback)
+ *   4. Built-in Zero-Trust Swarm Role & Anti-Tamper Invariants:
  *      - `pm-ceo` / `pm-*`: cannot edit implementation code (`*.ts/js/py/go/rs/java/...`).
- *      - `qa-lead` / `qa-*` / `reviewer-*`: Verifiers can write `.gstack/**` and `tests/**`, never `src/**` product code.
+ *      - `test-designer*`: owns `.gstack/qa-matrix.json` and `docs/qa/**` only.
+ *      - `qa-tester*` / `prod-tester*` / `qa-lead` / `qa-*` / `reviewer-*`: never product source (`src/**`, `app/**`, …);
+ *        QA executors also never write `.gstack/qa-matrix.json` directly (must use `gstack test-matrix record`).
  *   5. Session-scoped `/freeze` (`~/.gstack/freeze-sessions/<conversationId>.txt`) so parallel Swarm workers never freeze each other.
  *   6. Role-keyed locks and freezes (`swarm-locks/role-<role>.json`, `freeze-sessions/role-<role>.txt`) for hosts
  *      where a worker cannot know its own conversation id (Claude Code subagents / in-process teammates).
@@ -77,33 +81,92 @@ export function globToRegExp(globPattern, baseDir) {
   return new RegExp(globToRegexSource(globPattern, baseDir));
 }
 
+export function baseShardRole(role) {
+  if (!role) return '';
+  return role.replace(/-\d+$/, '');
+}
+
+export function isCoordinatorTranscript(head) {
+  if (!head) return false;
+  if (/[/\\]skills[/\\]gstack-swarm[/\\]SKILL\.md/i.test(head)) return true;
+  if (/# You are the swarm coordinator|[/\\]native_swarm[/\\]SKILL\.md/i.test(head)) return true;
+  return false;
+}
+
+function extractFirstInputContent(head) {
+  const lines = head.split('\n');
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('{')) {
+      try {
+        const obj = JSON.parse(trimmed);
+        if (obj?.type === 'USER_INPUT' && typeof obj.content === 'string') return obj.content;
+        if (typeof obj?.content === 'string' && obj.content.trim()) return obj.content;
+      } catch {
+        /* partial line */
+      }
+    } else {
+      return head;
+    }
+  }
+  return '';
+}
+
 export function detectSwarmWorkerRole(conversationId, transcriptPath) {
   if (!conversationId || !transcriptPath || !fs.existsSync(transcriptPath)) return null;
+  let head = '';
+  try {
+    const fd = fs.openSync(transcriptPath, 'r');
+    const buf = Buffer.alloc(24576);
+    const bytes = fs.readSync(fd, buf, 0, 24576, 0);
+    fs.closeSync(fd);
+    head = buf.subarray(0, bytes).toString('utf8');
+  } catch {
+    return null;
+  }
+  if (!head) return null;
+
   const cacheFile = path.join(locksDir(), '.role-cache.json');
   let cache = {};
   try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch { cache = {}; }
+
+  if (isCoordinatorTranscript(head)) {
+    if (cache[conversationId] !== null) {
+      cache[conversationId] = null;
+      try { fs.writeFileSync(cacheFile, JSON.stringify(cache)); } catch { /* ignore */ }
+    }
+    return null;
+  }
+
   if (Object.hasOwn(cache, conversationId)) return cache[conversationId];
 
+  const firstContent = extractFirstInputContent(head);
+  if (/^\s*(?:<[^>]+>\s*)*\/swarm\b/i.test(firstContent)) {
+    cache[conversationId] = null;
+    try { fs.writeFileSync(cacheFile, JSON.stringify(cache)); } catch { /* ignore */ }
+    return null;
+  }
+
   let detected = null;
-  try {
-    const fd = fs.openSync(transcriptPath, 'r');
-    const buf = Buffer.alloc(16384);
-    const bytes = fs.readSync(fd, buf, 0, 16384, 0);
-    fs.closeSync(fd);
-    const head = buf.subarray(0, bytes).toString('utf8');
-    const m = /(?:^|\n|"content"\s*:\s*"[^"]*?)@([a-z0-9][a-z0-9_-]{1,23})\b/i.exec(head);
-    if (m) {
-      const candidate = m[1].toLowerCase();
-      if (!['coordinator', 'all', 'narrator', 'monitor'].includes(candidate)) {
-        if (/swarm_worker|read_board|post_message|【任务目标】|【核心职责】|You own /i.test(head)) {
-          detected = candidate;
-        }
+  const m = /(?:^|\n)\s*(?:<[^>]+>\s*)*@([a-z0-9][a-z0-9_-]{1,23})\b/i.exec(firstContent);
+  if (m) {
+    const candidate = m[1].toLowerCase();
+    if (!['coordinator', 'all', 'narrator', 'monitor'].includes(candidate)) {
+      if (/swarm_worker|read_board|post_message|\[swarm:gstack-swarm\]|【任务目标】|【核心职责】|【必读技能】|You own /i.test(head)) {
+        detected = candidate;
       }
     }
-  } catch { /* ignore */ }
+  }
 
-  cache[conversationId] = detected;
-  try { fs.writeFileSync(cacheFile, JSON.stringify(cache)); } catch { /* ignore */ }
+  if (detected !== null || head.length >= 4096) {
+    cache[conversationId] = detected;
+    try {
+      const keys = Object.keys(cache);
+      if (keys.length > 200) delete cache[keys[0]];
+      fs.writeFileSync(cacheFile, JSON.stringify(cache));
+    } catch { /* ignore */ }
+  }
   return detected;
 }
 
@@ -177,8 +240,14 @@ const VERIFIER_DIRS = ['src', 'app', 'server', 'client', 'components', 'pages', 
 const VERIFIER_DIR_RE = new RegExp(`/(${VERIFIER_DIRS.join('|')})/`, 'i');
 const TEST_FILE_RE = /\.(test|spec)\./i;
 
-function isPmRole(role) { return role === 'pm-ceo' || role.startsWith('pm-'); }
-function isVerifierRole(role) { return role === 'qa-lead' || role.startsWith('qa-') || role === 'reviewer-cso' || role.startsWith('reviewer'); }
+function isPmRole(role) { return baseShardRole(role) === 'pm-ceo' || role.startsWith('pm-'); }
+function isTestDesignerRole(role) { return baseShardRole(role) === 'test-designer' || role.startsWith('test-designer'); }
+function isQaExecutorRole(role) {
+  const b = baseShardRole(role);
+  return b === 'qa-tester' || b === 'prod-tester' || b === 'qa-lead' || role.startsWith('qa-') || role.startsWith('prod-tester');
+}
+function isVerifierRole(role) { return isQaExecutorRole(role) || baseShardRole(role) === 'reviewer-cso' || role.startsWith('reviewer'); }
+const TEST_DESIGNER_OK_RE = /\/\.gstack\/|\/docs\/qa\/|test-plan\.md$/i;
 
 function applyRule(rule, workerLabel, normFile, rawPath, baseDir, shared = false) {
   const ruleBase = rule.cwd || baseDir;
@@ -267,6 +336,16 @@ export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, 
     }
   }
 
+  // Hard Anti-Tamper Invariant (applies even if a custom swarm-ownership.json exists): QA executors must not
+  // edit `.gstack/qa-matrix.json` directly. Not applied in device scope: a sandbox cannot tell the
+  // `gstack test-matrix record` CLI from a direct edit.
+  if (role && !deviceScope && isQaExecutorRole(role) && /\/\.gstack\/qa-matrix\.json$/i.test(normFile)) {
+    return {
+      allowed: false,
+      reason: `[gstack-swarm-lock] QA Matrix Tamper Guard: "@${role}" cannot directly edit ".gstack/qa-matrix.json" (prevents deleting or weakening test cases). Record outcomes via CLI: gstack test-matrix record --env <local|server> --id <TC-ID> --status PASS|FAIL --evidence "..."`,
+    };
+  }
+
   // 2b. Explicit role-keyed Swarm lock (`gstack swarm-lock set --role <role>`)
   if (role) {
     const roleLock = path.join(stateRoot(), 'swarm-locks', `${roleKey(role)}.json`);
@@ -285,7 +364,8 @@ export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, 
   if (fs.existsSync(repoOwnershipFile)) {
     try {
       const map = JSON.parse(fs.readFileSync(repoOwnershipFile, 'utf8'));
-      const roleRule = map[role] || map[`@${role}`];
+      const baseRole = baseShardRole(role);
+      const roleRule = map[role] || map[`@${role}`] || map[baseRole] || map[`@${baseRole}`];
       if (roleRule) return applyRule(roleRule, role, normFile, filePath, baseDir, shared);
     } catch {
       return { allowed: false, reason: `[gstack-swarm-lock] Corrupt ${repoOwnershipFile} (fail closed).` };
@@ -294,6 +374,11 @@ export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, 
 
   // 4. Built-in Zero-Trust Role Invariants
   if (shared) return { allowed: true };
+  let probe = normFile;
+  if (deviceScope?.root) {
+    const rootNorm = normalizePosix(deviceScope.root).replace(/\/+$/, '');
+    if (normFile.startsWith(rootNorm + '/')) probe = normFile.slice(rootNorm.length);
+  }
   if (isPmRole(role)) {
     if (CODE_EXT_RE.test(normFile)) {
       return {
@@ -301,16 +386,18 @@ export function checkSwarmOwnership({ conversationId, transcriptPath, filePath, 
         reason: `[gstack-swarm-lock] Zero-Trust Role Guard: "@${role}" is a Product/CEO role and cannot edit implementation code ("${filePath}"). Write PRD/Specs only and hand off to @architect / @dev.`,
       };
     }
-  } else if (isVerifierRole(role)) {
-    let probe = normFile;
-    if (deviceScope?.root) {
-      const rootNorm = normalizePosix(deviceScope.root).replace(/\/+$/, '');
-      if (normFile.startsWith(rootNorm + '/')) probe = normFile.slice(rootNorm.length);
+  } else if (isTestDesignerRole(role)) {
+    if (!TEST_DESIGNER_OK_RE.test(probe)) {
+      return {
+        allowed: false,
+        reason: `[gstack-swarm-lock] Zero-Trust Test Designer Guard: "@${role}" owns test design artifacts (.gstack/qa-matrix.json and docs/qa/**) only and cannot edit "${filePath}".`,
+      };
     }
+  } else if (isVerifierRole(role)) {
     if (VERIFIER_DIR_RE.test(probe) && !TEST_FILE_RE.test(probe)) {
       return {
         allowed: false,
-        reason: `[gstack-swarm-lock] Zero-Trust Verifier Guard: "@${role}" is a Verifier and must not directly edit product source "${filePath}" (prevents two-worker file collision). Report the bug on the board and @mention the owning developer or @debugger!`,
+        reason: `[gstack-swarm-lock] Zero-Trust Verifier Guard: "@${role}" is a Verifier and must not directly edit product source "${filePath}" (prevents two-worker file collision). Report the defect on the board and @mention the owning developer or @debugger!`,
       };
     }
   }
@@ -400,8 +487,8 @@ export function resolveSandboxInputs(role, { root, env = process.env } = {}) {
   if (fs.existsSync(roleLock)) {
     rule = readJsonOrRefuse(roleLock, 'Role lock');
     ruleSource = `lock ${roleLock}`;
-  } else if (ownership && (ownership[role] || ownership[`@${role}`])) {
-    rule = ownership[role] || ownership[`@${role}`];
+  } else if (ownership && (ownership[role] || ownership[`@${role}`] || ownership[baseShardRole(role)] || ownership[`@${baseShardRole(role)}`])) {
+    rule = ownership[role] || ownership[`@${role}`] || ownership[baseShardRole(role)] || ownership[`@${baseShardRole(role)}`];
     ruleSource = `ownership ${ownershipFile}`;
   }
   let ruleBase = rootReal;
@@ -536,6 +623,9 @@ export function renderSandboxProfile(i) {
     if (denies.length) out.push(`(deny file-write* ${denies.map(d => sbRe(dirGlobSource(d, i.ruleBase))).join(' ')})`);
   } else if (isPmRole(i.role)) {
     out.push(`(deny file-write* (require-all (subpath ${sbStr(R)}) ${sbRe(`^${Rre}/.*\\.(${CODE_EXTS.map(ci).join('|')})$`)}))`);
+    out.push(`(allow file-write* ${shared.join(' ')})`);
+  } else if (isTestDesignerRole(i.role)) {
+    out.push(`(deny file-write* (require-all (subpath ${sbStr(R)}) (require-not ${sbRe(`^${Rre}/(.*/)?\\.${ci('gstack')}/`)}) (require-not ${sbRe(`^${Rre}/(.*/)?${ci('docs')}/${ci('qa')}/`)}) (require-not ${sbRe(`^${Rre}/.*${ci('test-plan')}\\.${ci('md')}$`)})))`);
     out.push(`(allow file-write* ${shared.join(' ')})`);
   } else if (isVerifierRole(i.role)) {
     out.push(`(deny file-write* (require-all (subpath ${sbStr(R)}) ${sbRe(`^${Rre}/(.*/)?(${VERIFIER_DIRS.map(ci).join('|')})/`)} (require-not ${sbRe(`^${Rre}/.*\\.(${ci('test')}|${ci('spec')})\\.`)})))`);

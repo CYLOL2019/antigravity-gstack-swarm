@@ -107,6 +107,7 @@ Write-Host "==> [3/7] Injecting Antigravity Full-Tier Host, Swarm Lock Engine & 
 New-Item -ItemType Directory -Force -Path (Join-Path $GstackDest "bin-shim") | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "runtime\hosts\agy.ts") (Join-Path $GstackDest "hosts\agy.ts")
 Copy-Item -Force (Join-Path $RepoRoot "runtime\bin\gstack-swarm-lock.mjs") (Join-Path $GstackDest "bin\gstack-swarm-lock.mjs")
+Copy-Item -Force (Join-Path $RepoRoot "runtime\bin\gstack-test-matrix.mjs") (Join-Path $GstackDest "bin\gstack-test-matrix.mjs")
 Copy-Item -Force (Join-Path $RepoRoot "runtime\bin\gstack-dispatch.mjs") (Join-Path $GstackDest "bin\gstack-dispatch.mjs")
 Copy-Item -Force (Join-Path $RepoRoot "runtime\bin-shim\bun") (Join-Path $GstackDest "bin-shim\bun")
 

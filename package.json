@@ -1,7 +1,7 @@
 {
   "name": "antigravity-gstack-swarm",
   "version": "1.1.0",
-  "description": "Full-runtime port of garrytan/gstack (v1.104.1.0+) for Google Antigravity 2.0 & native /swarm — featuring 65 compiled skills, 9-specialist Review Army, large-diff sliced review, 170+ CLI ledgers, native engines, and Zero-Trust Multi-Agent File-Ownership Hooks.",
+  "description": "Full-runtime port of garrytan/gstack (v1.104.1.0+) for Google Antigravity 2.0 & native /swarm, and for Claude Code / otto — featuring 67 skills, Exhaustive Test Designer + Dual-Environment (Local & Live Server Zero-Base) QA Matrix, 9-specialist Review Army, large-diff sliced review, 170+ CLI ledgers, native engines, and Zero-Trust Multi-Agent File-Ownership Hooks (device sandbox on otto).",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/cxbrucewayen/antigravity-gstack-swarm#readme",
