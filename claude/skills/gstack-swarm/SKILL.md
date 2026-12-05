@@ -22,11 +22,18 @@ Claude Code 的任务清单和消息。gstack 运行时在 `~/.gemini/gstack`（
    - 否则 → **子智能体模式**：同样用 Agent 工具和 `subagent_type: gstack-<岗位>`，岗位做完把结果交回你，由你转给下一位。
      岗位、顺序、交接内容不变，只是岗位之间不能直接对话。
    - 拿不准就在 Bash 里直接（不经 ssh）跑 `echo "$CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"`：输出 `1` 即团队模式。
-   - **一定要用 `gstack-<岗位>` 这个 subagent_type**：本地钩子靠它认岗位、执行文件边界；不带类型起的队友不受岗位锁保护。
+   - **一定要用 `gstack-<岗位>` 这个 subagent_type**：本地钩子和 otto 钩子都靠它认岗位、执行文件边界；不带类型起的队友不受岗位锁保护。
 2. **本地 / otto**
    - 本地 Claude Code：gstack-swarm 钩子插件生效，岗位越界写文件会被直接拦下。
-   - otto（会话说明写着命令要经 `ssh device-…` 在用户电脑上执行）：`gstack` 命令行在用户电脑上，`gstack <子命令>` 照会话说明
-     包进 ssh 运行；**钩子不生效**，岗位边界只靠规定 → 每个开发波次结束必须做第四节的「越界审计」。
+   - otto（会话说明写着命令要经 `ssh device-…` 在用户电脑上执行）：服务器上的 otto 钩子要求每个 `gstack-<岗位>` 把在电脑上执行的
+     命令整条包进 `exec gstack swarm-run --role <岗位>`（模板在岗位定义里），电脑再按同一套岗位规则执行：Mac 用系统沙箱当场拦下
+     越界写入（`mode=enforce`），Windows / Linux 跑完按 `git status` 审计、越界以 96 退出（`mode=audit`）。
+   - **otto 开团第一步**：你（总控不受包装限制）在项目所在电脑跑 `gstack swarm-lock team-start --cwd <项目根绝对路径>`；没有它，
+     岗位的命令一律被拒（97）。一台电脑同时只能有一个团队；architect 写好 `swarm-ownership.json` 后不用重跑（每条命令现读）。
+   - otto 上岗位在沙箱里做不了、由你代做的事：debugger 的冻结（第二节第 6 步）、改 `.git/config`（upstream、remote、husky）、
+     装全局工具或改锁文件、打开设计对比看板（`open`）、docker。`gstack browse` 在沙箱里会自动关掉 Chromium 自己的沙箱；
+     常驻的 browse 守护进程带着第一个起它的岗位的规则，起不来就你先在沙箱外起好再派 qa-lead。
+   - otto 的桌面 / 网页会话走 Agent SDK，起不了队友，按子智能体模式；只有 ccdt 终端会话能用团队模式。两种模式都受上面的保护。
 3. **gstack 命令**：`gstack <子命令>`；找不到时用 `node ~/.gemini/gstack/bin/gstack-dispatch.mjs <子命令>`。
 
 ## 一、岗位与 gstack 技能 / 命令
@@ -62,7 +69,7 @@ Antigravity 版的 `monitor`（看板巡检）在这里不需要：队友空闲�
    `isolation: "worktree"`（加了它的调用是普通子智能体，不是队友）。
 5. 研发自测后用 `gstack evidence run --label <lane> -- <测试命令>` 留凭证，再交 `qa-lead`。
 6. `qa-lead` 实测；不过关打回对应研发；疑难升级 `debugger`（一次只验一个假设，3 次失败熔断上报；
-   动手前 `gstack swarm-lock freeze-session --role debugger --dir <最小责任目录>`）。
+   动手前 `gstack swarm-lock freeze-session --role debugger --dir <最小责任目录>`；otto 上沙箱不让岗位写锁，由你代跑，目录写绝对路径）。
 7. QA 放行 → `reviewer-cso` 终审（`gate-diff` + 9 专家 Review Army + 大 diff 切片 + OWASP/STRIDE 安全审计 + `review-log`）。
 8. 需要发布或开 PR 时 → `captain-ship`。**未经用户明确要求，任何岗位都不 git push、不合并。**
 
@@ -71,10 +78,10 @@ Antigravity 版的 `monitor`（看板巡检）在这里不需要：队友空闲�
 - 你只调度、转达、汇总，不亲自写业务代码；队友在干活时等他们完成，不抢活。
 - 派岗位时不指定 `model`（岗位定义是 `inherit`），除非用户点名。
 - 同一时刻改代码的岗位不超过 3 个；同一个文件只归一个岗位。
-- 收尾：运行 `gstack swarm-lock clear --all` 与 `gstack swarm-lock unfreeze-session --all`；团队模式下逐个请队友 shutdown；
+- 收尾：运行 `gstack swarm-lock clear --all`、`gstack swarm-lock unfreeze-session --all`（otto 上再加 `gstack swarm-lock team-stop`）；团队模式下逐个请队友 shutdown；
   最后向用户汇报：每个岗位做了什么、改了哪些文件、测试与审查凭证（`gstack evidence check`、`review-log`）、没做完的事。
 
-## 四、越界审计（otto 上必做，本地可作复核）
+## 四、越界审计（otto 的 Windows / Linux 电脑上必做；本地和 otto 的 Mac 上可作复核）
 
 每个开发波次结束、交 QA 之前：
 1. `git status --porcelain` 列出改动的文件。

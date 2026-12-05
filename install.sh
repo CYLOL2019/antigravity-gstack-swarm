@@ -5,8 +5,8 @@
 #   bash ./install.sh [--target agy|claude|both|server] [--gstack-ref <tag>|latest] [--skip-runtime]
 #   (env: TARGET, GSTACK_REF, SKIP_RUNTIME=1, SKIP_BROWSER_DOWNLOAD=1 work too)
 #   --target server = the otto / CC Desk Tunnel server: a source-only runtime (no build, no browser) so gstack
-#   skills load there, plus the gstack-<name> skills and gstack-<role> agents for every session. No hooks plugin:
-#   otto edits device files over ssh, which file hooks never see, and it checks commands with its own rules.
+#   skills load there, the gstack-<name> skills and gstack-<role> agents for every session, and the otto hooks
+#   (scripts/install-otto-hooks.mjs): roles must run device commands through `gstack swarm-run`, the device sandbox.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -164,11 +164,12 @@ else
 fi
 
 if [ "$DO_SERVER" = 1 ]; then
-  echo "==> [6/7] Deploying gstack skills and role agents for every session on this server (no hooks plugin)..."
+  echo "==> [6/7] Deploying gstack skills, role agents and otto hooks for every session on this server..."
   rc=0
   node "$REPO_ROOT/scripts/install-claude.mjs" --gstack-root "$GSTACK_DEST" --skip-plugin || rc=$?
   if [ "$rc" = 3 ]; then echo "Warning: some same-named skills/agents were left alone (see above)." >&2
   elif [ "$rc" != 0 ]; then echo "Error: skill deployment failed" >&2; exit "$rc"; fi
+  node "$REPO_ROOT/scripts/install-otto-hooks.mjs" || { echo "Error: otto hooks failed" >&2; exit 1; }
 elif [ "$DO_CLAUDE" = 1 ]; then
   echo "==> [6/7] Deploying Claude Code skills, role agents and hooks plugin..."
   if command -v claude >/dev/null 2>&1 || [ -d "$HOME/.claude" ]; then
@@ -198,7 +199,7 @@ if [ "$DO_AGY" = 1 ]; then
 fi
 if [ "$DO_SERVER" = 1 ] || { [ "$DO_CLAUDE" = 1 ] && [ -d "$HOME/.claude/skills" ]; }; then
   owned="$(find "$HOME/.claude/skills" -mindepth 2 -maxdepth 2 -name .gstack-swarm-owned | wc -l | tr -d ' ')"
-  if [ "$DO_SERVER" = 1 ]; then SUMMARY="otto server: ${owned} skills + role agents, source-only runtime, no hooks"
+  if [ "$DO_SERVER" = 1 ]; then SUMMARY="otto server: ${owned} skills + role agents + otto hooks, source-only runtime"
   else SUMMARY="${SUMMARY:+$SUMMARY; }Claude Code: ${owned} skills + role agents + hooks plugin"; fi
 fi
 echo "SUCCESS! GStack Swarm (${SUMMARY}) is live on one shared runtime ($GSTACK_DEST). Ensure ~/.local/bin is on your PATH."

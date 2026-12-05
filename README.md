@@ -179,7 +179,23 @@ bash ./install.sh --target server      # otto / CC Desk Tunnel server (see below
 
 Switches are shared by both hosts (`~/.gstack/config.yaml`): `gstack config set destructive_guard|skill_routing|skill_contracts off`.
 
-**otto / CC Desk Tunnel**: Claude Code runs on the server and edits your computers over ssh, so file hooks never fire there. Install the server once with `bash ./install.sh --target server` (source-only runtime so skills load, plus skills and agents for every session, no hooks); `gstack-swarm` then audits role boundaries after each dev wave with `gstack swarm-lock check --role …`. A computer only needs a full runtime when you run gstack's own tools (`browse`, `evidence`, `gate-diff` …) on a project there.
+**otto / CC Desk Tunnel**: Claude Code runs on the server and changes your computers through `ssh device-… <<'SH' … SH`, so the Write/Edit file hook never sees those writes. The boundary is enforced in two halves instead:
+
+| Where | What |
+| :--- | :--- |
+| Server (`bash ./install.sh --target server`) | Source-only runtime so skills load, the skills and role agents for every session, and the otto hooks in `~/.claude/settings.json` (`scripts/install-otto-hooks.mjs`): `otto-role-guard.mjs` denies any device command from a `gstack-<role>` agent that is not wrapped as `exec gstack swarm-run --role <its own role>` (it never rewrites or approves anything; the main session is untouched), plus the skill contract gate. The `/careful` guard is not registered there (it would ask). |
+| Each computer with projects (`install.sh --target agy\|both`, `install.ps1`) | The full runtime at the pinned version and `gstack swarm-run`: macOS runs the role's script under a `sandbox-exec` profile built from the same rules (`mode=enforce`: out-of-bounds writes fail with `Operation not permitted`); Windows Git Bash and Linux run it and then audit `git status` (`mode=audit`: exit 96 and a list of files, nothing rolled back). |
+
+```text
+ssh device-zsh <<'SH'
+exec gstack swarm-run --role be-dev <<'ROLE'
+cd -- '<project root>'
+<commands>
+ROLE
+SH
+```
+
+The lead starts each team with `gstack swarm-lock team-start --cwd <project root>` on that computer (one team per computer; without it role commands are refused with 97) and ends it with `team-stop`. Inside the sandbox a role also cannot touch gstack's own locks, shell startup files, `~/Library/LaunchAgents`, `~/.gitconfig`, the repo's `.git/config` and hooks, PATH directories, the device's `~/.claude`, or run `open`, `osascript`, `launchctl`, `screen`/`tmux`, `claude`, `codex`, `ccdt` or reach the Docker socket (`_allow_docker` in the ownership file opens it per role). Build output, caches, `.git` and `.gstack` stay writable for everyone (`_shared_writable` adds more, e.g. lockfiles). This stops accidental drift, not a determined agent. otto's desktop and web sessions cannot spawn agent-team teammates (Agent SDK), so the swarm runs as subagents there; the protection is the same. `gstack-swarm` still audits role boundaries after each wave on Windows / Linux computers.
 
 Do **not** also install upstream gstack's Claude flavour into `~/.claude/skills/gstack`: it puts the 1.3 GB runtime there and registers short-named duplicates of every skill. Uninstall everything this repo installed with `uninstall.ps1` / `uninstall.sh` (Claude side alone: `node scripts/install-claude.mjs --uninstall`).
 

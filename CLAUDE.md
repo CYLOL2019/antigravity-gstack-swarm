@@ -16,5 +16,5 @@ Rules:
 - A decision belongs in `shared/hooks/gate-rules.mjs` or the lock engine, never in one host's hook; host hooks only translate payloads and answers. Antigravity behaviour must not change.
 - Claude Code hooks stay silent to mean "no opinion" (an explicit `allow` would skip the user's permission prompt).
 - `npm test` must pass (Antigravity and Claude Code suites). CI also rejects hardcoded personal paths.
-- Install targets: `install.ps1 -Target agy|claude|both [-SkipRuntime]`, `install.sh --target agy|claude|both|server`. `server` = otto / CC Desk Tunnel host: source-only runtime + skills + agents, no hooks.
+- Install targets: `install.ps1 -Target agy|claude|both [-SkipRuntime]`, `install.sh --target agy|claude|both|server`. `server` = otto / CC Desk Tunnel host: source-only runtime + skills + agents + otto hooks in `~/.claude/settings.json` (`scripts/install-otto-hooks.mjs`). On otto, role boundaries are enforced on the device: `gstack swarm-run` (= `gstack-swarm-lock.mjs run`) runs a role's script under a macOS sandbox profile, or audits it from `git status` elsewhere; the server hook only checks the command shape.
 - Never install upstream gstack's Claude flavour into `~/.claude/skills/gstack` next to this (1.3 GB there, duplicate short-named skills).

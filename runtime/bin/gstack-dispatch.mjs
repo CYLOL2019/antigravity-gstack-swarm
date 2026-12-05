@@ -64,6 +64,7 @@ Safety & Swarm hardware locks:
   gstack freeze set <dir>              Global directory edit lock (enforced by PreToolUse hook)
   gstack unfreeze                      Remove global directory edit lock
   gstack swarm-lock <subcmd>           Zero-trust per-worker /swarm file lock & session freeze
+  gstack swarm-run --role <role>       otto: run the shell script on stdin inside the role's sandbox
 
 Engineering & Ledger CLIs (170+ tools in bin/):
   gstack doctor | paths | config | wtree | gate-diff | diff-scope | state-matrix
@@ -122,7 +123,9 @@ function run(bin, binArgs, extraEnv = {}) {
     console.error(`gstack spawn error (${bin}): ${r.error.message}`);
     process.exit(1);
   }
-  process.exit(r.status ?? 0);
+  // A child killed by a signal has no status: report 128 + signal number, never success.
+  if (r.signal) process.exit(128 + (os.constants.signals[r.signal] || 0));
+  process.exit(r.status ?? 1);
 }
 
 function toMsysPath(winPath) {
@@ -143,7 +146,10 @@ if (sub === 'cso') {
   process.exit(1);
 }
 if (sub === 'slop-diff') run(BUN_BIN, ['--no-env-file', `--config=${BUN_CFG}`, path.join(GSTACK_ROOT, 'scripts', 'slop-diff.ts'), ...rest]);
-if (sub === 'swarm-lock') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-swarm-lock.mjs'), ...rest]);
+// The caller's own PATH travels along so `swarm-run` can hand it back to the sandboxed shell unchanged.
+const CALLER_PATH = { GSTACK_CALLER_PATH: process.env.PATH || process.env.Path || '' };
+if (sub === 'swarm-lock') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-swarm-lock.mjs'), ...rest], CALLER_PATH);
+if (sub === 'swarm-run') run(process.execPath, [path.join(GSTACK_ROOT, 'bin', 'gstack-swarm-lock.mjs'), 'run', ...rest], CALLER_PATH);
 if (sub === 'freeze') {
   const action = rest[0] === 'set' ? ['set', rest[1] || process.cwd()] : rest;
   run(BASH_BIN, [toMsysPath(path.join(GSTACK_ROOT, 'freeze', 'bin', 'freeze-state.sh')), ...action]);
