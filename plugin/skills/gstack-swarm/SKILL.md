@@ -63,4 +63,4 @@ description: >-
    - `captain-ship` 完成服务器部署，确认进程健康后将真实线上 URL（严禁为 `localhost`）交棒给 `@prod-tester`。
    - **`prod-tester` 从 0 全量线上实测**：执行 `gstack test-matrix start-env --env server --url <线上URL> --deploy-id <版本号>` 将 `server` 环境进度强制归零，对着真实服务器逐条重跑全部功能按钮、表单、刷新持久化、零 `localhost` 泄漏、CORS/HTTPS 与静态资源检查！
    - **线上故障闭环**：一旦线上服务器有任何一条 `TC-xxx` 失败 $\rightarrow$ `@debugger` 定位服务器差异根因（Nginx 配置 / 环境变量 / Linux 大小写敏感 / 数据库迁移 / 跨域） $\rightarrow$ 研发修复并通过本地回归 $\rightarrow$ `captain-ship` 重新部署服务器 $\rightarrow$ **`prod-tester` 再次归零 `server` 账本并从 0 重测全部用例**，直到 `gstack test-matrix gate --env both` 输出 `local` 与 `server` 双 100% `PASS`！
-5. **收尾纪律**：最终向用户交付前，先核对 `gstack test-matrix status --env both`，在看板发一条不含 `@` 的 `[done] <总结>` 让 `monitor` 休眠，并运行 `gstack swarm-lock clear --all` 与 `gstack swarm-lock unfreeze-session --all` 清理临时锁。
+5. **收尾纪律**：最终向用户交付前，先核对 `gstack test-matrix status --env both`，在看板发一条不含 `@` 的 `[done] <总结>` 让 `monitor` 休眠，并运行 `gstack swarm-lock clear --all --cwd <项目根>` 与 `gstack swarm-lock unfreeze-session --all --cwd <项目根>` 清理本项目的临时锁（只清这个项目的，同一台电脑上别的团队——例如 otto 团队——的锁和团队登记不受影响）。

@@ -437,6 +437,89 @@ function isInside(child, parent) {
   return child === parent || child.startsWith(parent.replace(/\/+$/, '') + '/');
 }
 
+/* ------------------------------------------------------------------ */
+/* Project-scoped cleanup (`clear --all`, `unfreeze-session --all`)    */
+/* ------------------------------------------------------------------ */
+// Locks and freezes of every swarm on a device share one state root, and an otto team, an Antigravity swarm and a
+// local Claude Code swarm can run side by side. A cleanup therefore only touches the project it runs in; the team
+// file is never part of it (`team-stop` alone forgets the team).
+
+/** The project a cleanup belongs to: the nearest folder (from `dir` up) holding `.git` or a project `.gstack` (not the
+ *  state root itself), stopping below the home folder; `dir` itself when there is none. */
+export function projectRootFor(dir) {
+  const start = path.resolve(dir);
+  const state = normalizePosix(stateRoot());
+  const home = normalizePosix(homeDir());
+  for (let d = start; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    const g = path.join(d, '.gstack');
+    if (normalizePosix(g) !== state && fs.existsSync(g)) return d;
+    if (normalizePosix(d) === home || path.dirname(d) === d) return start;
+  }
+}
+
+/** Every spelling of `p` worth comparing: as written and, when it still exists, its real path. */
+function pathForms(p) {
+  const forms = new Set([normalizePosix(p)]);
+  try { forms.add(normalizePosix(realNative(p))); } catch { /* gone: compare as written */ }
+  return [...forms].map(f => f.replace(/\/+$/, '') || '/');
+}
+
+/** Whether `p` is `root` or inside it (either spelled as written or through its real path). */
+export function pathUnder(p, root) {
+  const roots = pathForms(root);
+  return pathForms(p).some(a => roots.some(r => a === r || a.startsWith(r === '/' ? '/' : `${r}/`)));
+}
+
+/** Role-keyed locks and freezes rooted outside `root`: left by another project, they would refuse or confine that
+ *  role here (fail closed), so team-start names them. */
+export function foreignRoleRules(root) {
+  const found = [];
+  const locks = path.join(stateRoot(), 'swarm-locks');
+  if (fs.existsSync(locks)) {
+    for (const e of fs.readdirSync(locks)) {
+      if (!e.startsWith('role-') || !e.endsWith('.json')) continue;
+      const role = e.slice(5, -5);
+      let cwd = null;
+      try { cwd = JSON.parse(fs.readFileSync(path.join(locks, e), 'utf8'))?.cwd; } catch { /* corrupt: run refuses it anyway */ }
+      if (typeof cwd === 'string' && !pathUnder(cwd, root)) {
+        found.push(`role lock "${role}" is rooted at ${cwd} (another project): "${role}" commands here are refused until "gstack swarm-lock clear --role ${role}".`);
+      }
+    }
+  }
+  const freezes = path.join(stateRoot(), 'freeze-sessions');
+  if (fs.existsSync(freezes)) {
+    for (const e of fs.readdirSync(freezes)) {
+      if (!e.startsWith('role-') || !e.endsWith('.txt')) continue;
+      const role = e.slice(5, -4);
+      let dir = '';
+      try { dir = fs.readFileSync(path.join(freezes, e), 'utf8').trim(); } catch { /* unreadable */ }
+      if (dir && path.isAbsolute(dir) && !pathUnder(dir, root)) {
+        found.push(`role freeze "${role}" points at ${dir} (another project): "${role}" cannot write here until "gstack swarm-lock unfreeze-session --role ${role}".`);
+      }
+    }
+  }
+  return found;
+}
+
+/** Deletes the entries of `dir` that `ownedBy(file)` places in `root` (all of them with `everywhere`). */
+function clearScoped(dir, { root, everywhere, pick, ownedBy }) {
+  const removed = [];
+  const kept = [];
+  for (const e of fs.readdirSync(dir)) {
+    if (!pick(e, everywhere)) continue;
+    const f = path.join(dir, e);
+    let owner = null;
+    if (!everywhere) {
+      try { owner = ownedBy(f); } catch { /* unreadable: not provably this project's */ }
+      if (typeof owner !== 'string' || !owner || !pathUnder(owner, root)) { kept.push(e); continue; }
+    }
+    fs.unlinkSync(f);
+    removed.push(e);
+  }
+  return { removed, kept };
+}
+
 function whichAll(names, searchPath) {
   const found = [];
   for (const dir of String(searchPath || '').split(path.delimiter)) {
@@ -898,8 +981,10 @@ function parseFlags(argv) {
 
 const USAGE = `Commands (each takes --id/--session <conversationId> or --role <role> where it applies):
   set | clear | list | check | freeze-session | unfreeze-session
+  clear --all [--cwd <dir>] [--everywhere]     delete this project's locks (all projects' with --everywhere); never the team
+  unfreeze-session --all [--cwd <dir>] [--everywhere]  same scope for session / role freezes
   team-start --cwd <project root> [--force]   record this device's active swarm team (one per device)
-  team-stop                                    forget it
+  team-stop                                    forget it (the only command that does)
   run --role <role> [--shell <path>]          run the shell script on stdin inside the role's sandbox (also: gstack swarm-run)
   profile --role <role> [--root <dir>]         print the macOS sandbox profile a role would get`;
 
@@ -934,8 +1019,15 @@ if (isMain) {
   } else if (cmd === 'unfreeze-session') {
     const id = roleFlag ? roleKey(roleFlag) : String(flags.session || flags.id || '');
     if (flags.all) {
-      for (const e of fs.readdirSync(freezeSessionsDir())) fs.unlinkSync(path.join(freezeSessionsDir(), e));
-      console.log('SESSION_FREEZE_CLEARED: all');
+      const everywhere = flags.everywhere === true;
+      const root = everywhere ? null : projectRootFor(typeof flags.cwd === 'string' ? flags.cwd : process.cwd());
+      const { removed, kept } = clearScoped(freezeSessionsDir(), {
+        root, everywhere,
+        pick: (e, all) => all || e.endsWith('.txt'),
+        ownedBy: f => fs.readFileSync(f, 'utf8').trim(),
+      });
+      console.log(`SESSION_FREEZE_CLEARED: ${removed.length} ${everywhere ? 'in every project' : `under ${root}`}`);
+      if (kept.length) console.log(`SESSION_FREEZE_KEPT: ${kept.map(e => e.replace(/\.txt$/, '')).join(', ')} (other projects; one: --session/--role, all: --all --everywhere)`);
     } else if (id) {
       const f = path.join(freezeSessionsDir(), `${id.replace(/[^a-zA-Z0-9._-]/g, '_')}.txt`);
       if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -944,16 +1036,24 @@ if (isMain) {
   } else if (cmd === 'clear') {
     const dir = locksDir();
     if (flags.all) {
-      for (const e of fs.readdirSync(dir)) if (e.endsWith('.json')) fs.unlinkSync(path.join(dir, e));
-      if (fs.existsSync(teamFile())) fs.unlinkSync(teamFile());
-      console.log('SWARM_LOCK_CLEARED: all (team file too)');
+      // Never the team file: another swarm on this device (an otto team) may be relying on it. team-stop forgets it.
+      const everywhere = flags.everywhere === true;
+      const root = everywhere ? null : projectRootFor(typeof flags.cwd === 'string' ? flags.cwd : process.cwd());
+      const { removed, kept } = clearScoped(dir, {
+        root, everywhere,
+        // Dot files (the role cache) are not locks; only a device-wide clear drops them.
+        pick: (e, all) => e.endsWith('.json') && (all || !e.startsWith('.')),
+        ownedBy: f => JSON.parse(fs.readFileSync(f, 'utf8'))?.cwd,
+      });
+      console.log(`SWARM_LOCK_CLEARED: ${removed.length} lock(s) ${everywhere ? 'in every project' : `under ${root}`}; team file kept (gstack swarm-lock team-stop forgets the team)`);
+      if (kept.length) console.log(`SWARM_LOCK_KEPT: ${kept.map(e => e.replace(/\.json$/, '')).join(', ')} (other projects; one: --id/--role, all: --all --everywhere)`);
     } else if (flags.id || roleFlag) {
       const key = roleFlag ? roleKey(roleFlag) : String(flags.id).replace(/[^a-zA-Z0-9._-]/g, '_');
       const f = path.join(dir, `${key}.json`);
       if (fs.existsSync(f)) fs.unlinkSync(f);
       console.log(`SWARM_LOCK_CLEARED: ${roleFlag ? `role=${roleFlag}` : flags.id}`);
     } else {
-      console.error('Usage: gstack swarm-lock clear --id <id> | --role <role> | --all'); process.exit(2);
+      console.error('Usage: gstack swarm-lock clear --id <id> | --role <role> | --all [--cwd <dir>] [--everywhere]'); process.exit(2);
     }
   } else if (cmd === 'list') {
     const dir = locksDir();
@@ -995,6 +1095,7 @@ if (isMain) {
     fs.writeFileSync(teamFile(), JSON.stringify({ root, startedAt: new Date().toISOString() }, null, 2) + '\n');
     const own = fs.existsSync(path.join(root, '.gstack', 'swarm-ownership.json')) ? 'present' : 'absent';
     console.log(`SWARM_TEAM_STARTED root=${root} ownership=${own} mode=${process.platform === 'darwin' ? 'enforce' : 'audit'}`);
+    for (const w of foreignRoleRules(root)) console.error(`team-start: warning: ${w}`);
   } else if (cmd === 'team-stop') {
     if (fs.existsSync(teamFile())) fs.unlinkSync(teamFile());
     console.log('SWARM_TEAM_STOPPED');

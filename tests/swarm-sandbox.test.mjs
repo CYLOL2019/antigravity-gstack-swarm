@@ -56,6 +56,61 @@ test('team-start / team-stop / run without a team (fail closed, exit 97); unknow
   } finally { d.cleanup(); }
 });
 
+test('clear --all / unfreeze-session --all touch only this project; the team file only goes with team-stop', async () => {
+  const d = await setup(OWN);
+  try {
+    // Another swarm's project on the same device holds the team (e.g. an otto team).
+    const other = path.join(d.base, 'other');
+    fs.mkdirSync(path.join(other, '.git'), { recursive: true });
+    assert.equal(d.cli(['team-start', '--cwd', other]).status, 0);
+    assert.equal(d.cli(['set', '--role', 'be-dev', '--cwd', d.root, '--allow', 'src/server/**']).status, 0);
+    assert.equal(d.cli(['set', '--id', 'conv-1', '--cwd', path.join(d.root, 'src'), '--allow', '**']).status, 0);
+    assert.equal(d.cli(['set', '--role', 'fe-dev', '--cwd', other, '--allow', '**']).status, 0);
+    assert.equal(d.cli(['freeze-session', '--session', 'conv-1', '--dir', path.join(d.root, 'docs')]).status, 0);
+    assert.equal(d.cli(['freeze-session', '--role', 'qa-lead', '--dir', other]).status, 0);
+    fs.writeFileSync(path.join(d.state, 'swarm-locks', '.role-cache.json'), '{}');
+
+    // Run from a subfolder: the project root is found by walking up to .git.
+    let r = spawnSync(process.execPath, [ENGINE, 'clear', '--all'], { cwd: path.join(d.root, 'src', 'server'), encoding: 'utf8', env: d.env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /SWARM_LOCK_CLEARED: 2 lock\(s\) under /);
+    assert.match(r.stdout, /SWARM_LOCK_KEPT: role-fe-dev /);
+    assert.deepEqual(fs.readdirSync(path.join(d.state, 'swarm-locks')).sort(), ['.role-cache.json', 'role-fe-dev.json']);
+    assert.ok(fs.existsSync(path.join(d.state, 'swarm-team.json')), 'the other team keeps its team file');
+
+    r = d.cli(['unfreeze-session', '--all', '--cwd', d.root]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /SESSION_FREEZE_CLEARED: 1 under /);
+    assert.deepEqual(fs.readdirSync(path.join(d.state, 'freeze-sessions')), ['role-qa-lead.txt']);
+
+    // The device-wide cleanup is still there, and still keeps the team.
+    assert.equal(d.cli(['clear', '--all', '--everywhere']).status, 0);
+    assert.deepEqual(fs.readdirSync(path.join(d.state, 'swarm-locks')), []);
+    assert.equal(d.cli(['unfreeze-session', '--all', '--everywhere']).status, 0);
+    assert.deepEqual(fs.readdirSync(path.join(d.state, 'freeze-sessions')), []);
+    assert.ok(fs.existsSync(path.join(d.state, 'swarm-team.json')));
+    assert.equal(d.cli(['team-stop']).status, 0);
+    assert.ok(!fs.existsSync(path.join(d.state, 'swarm-team.json')));
+  } finally { d.cleanup(); }
+});
+
+test('team-start names role locks and freezes another project left behind', async () => {
+  const d = await setup(OWN);
+  try {
+    const other = path.join(d.base, 'other');
+    fs.mkdirSync(other);
+    assert.equal(d.cli(['set', '--role', 'be-dev', '--cwd', other, '--allow', '**']).status, 0);
+    assert.equal(d.cli(['freeze-session', '--role', 'fe-dev', '--dir', other]).status, 0);
+    assert.equal(d.cli(['set', '--role', 'qa-lead', '--cwd', d.root, '--allow', 'tests/**']).status, 0);
+    const r = d.cli(['team-start', '--cwd', d.root]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /SWARM_TEAM_STARTED root=/);
+    assert.match(r.stderr, /role lock "be-dev" is rooted at .*clear --role be-dev/);
+    assert.match(r.stderr, /role freeze "fe-dev" points at .*unfreeze-session --role fe-dev/);
+    assert.doesNotMatch(r.stderr, /qa-lead/);
+  } finally { d.cleanup(); }
+});
+
 test('profile: rule precedence matches checkSwarmOwnership (lock > ownership > invariants)', { skip: IS_WIN }, async () => {
   const d = await setup(OWN);
   try {
