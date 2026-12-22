@@ -1,7 +1,7 @@
 ---
 name: gstack-swarm
 description: >-
-  Master orchestrator uniting Garry Tan's full gstack runtime (67 skills, 170+ CLI tools,
+  Master orchestrator uniting Garry Tan's full gstack runtime (70 skills, 170+ CLI tools,
   browse/design/make-pdf/diagram engines, 9-specialist Review Army, large-diff sliced review, Exhaustive Test Designer +
   Dual-Environment Local & Live-Server Zero-Base QA Matrix, and enforced PreToolUse/Stop hooks)
   with Antigravity's native /swarm multi-agent board.

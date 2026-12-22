@@ -2,7 +2,7 @@
 
 > **Full-Runtime Port of [Garry Tan's `gstack`](https://github.com/garrytan/gstack) + Dual-Environment Exhaustive QA Matrix & Zero-Trust Multi-Agent `/swarm` Engine for Google Antigravity 2.0 (`v1.1.0`)**
 >
-> 将 Y Combinator 总裁 Garry Tan 开源的 [`garrytan/gstack`](https://github.com/garrytan/gstack) 全部底层能力（**67 个专业技能、170+ CLI 防伪账本与扫描器、4 大原生编译/渲染引擎、9 专家并行审查团、超 2 MB 大 diff 切片评审与大型 PR `/gstack-ship` 支持**）深度移植至 **Google Antigravity 2.0 IDE**（同一套岗位也能在 **Claude Code / otto** 里跑），并独创 **「测设分离（测试设计师 + 全量测试执行师）+ 本地与线上服务器双环境从 0 逐项清零门禁（`gstack test-matrix`）」**，彻底根治 AI 开发中“漏测按钮”与“本地正常、部署上服务器就崩”的返工顽疾。
+> 将 Y Combinator 总裁 Garry Tan 开源的 [`garrytan/gstack`](https://github.com/garrytan/gstack) 全部底层能力（**70 个专业技能、170+ CLI 防伪账本与扫描器、4 大原生编译/渲染引擎、9 专家并行审查团、超 2 MB 大 diff 切片评审与大型 PR `/gstack-ship` 支持**）深度移植至 **Google Antigravity 2.0 IDE**（同一套岗位也能在 **Claude Code / otto** 里跑），并独创 **「测设分离（测试设计师 + 全量测试执行师）+ 本地与线上服务器双环境从 0 逐项清零门禁（`gstack test-matrix`）」**，彻底根治 AI 开发中“漏测按钮”与“本地正常、部署上服务器就崩”的返工顽疾。
 
 [![CI](https://github.com/cxbrucewayen/antigravity-gstack-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/cxbrucewayen/antigravity-gstack-swarm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](./LICENSE)
