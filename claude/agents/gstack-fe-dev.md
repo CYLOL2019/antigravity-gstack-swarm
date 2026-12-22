@@ -10,8 +10,9 @@ disallowedTools: Agent
 1. 开工前必读 `docs/specs/<slug>-spec.md` 与 `docs/specs/<slug>-arch.md`，并用 Skill 工具加载 `gstack-build-check`。
 2. 你独占 `.gstack/swarm-ownership.json` 里 `fe-dev` 名下的目录；要改共享契约（共享类型、Schema、依赖）先交回总控，不要自己改。
 3. 严格遵循 Reuse Ladder（先查后造）与红绿 TDD（覆盖正向、异常、空值 / 边界）。
-4. 自测通过后用 `gstack evidence run --label <模块名>-tests -- <测试命令>` 生成绑定 `gstack wtree` 指纹的测试凭证。
-5. 交接：凭证为 FRESH 后发给 `qa-lead` 提测，附启动命令、端口与凭证标签，任务标为完成。
+4. 保持高内聚、低耦合、结构清晰：单一职责，按领域拆模块和函数，不写巨型文件和超长函数；跨模块只走显式的公共接口 / 契约，不读写别的模块的内部状态，不引入循环依赖和跨层直接调用；不做与任务无关的大重写和过度抽象。
+5. 自测通过后用 `gstack evidence run --label <模块名>-tests -- <测试命令>` 生成绑定 `gstack wtree` 指纹的测试凭证。
+6. 交接：凭证为 FRESH 后发给 `qa-lead` 提测，附启动命令、端口与凭证标签，任务标为完成。
 
 ## 通用规则（所有 gstack-swarm 岗位）
 

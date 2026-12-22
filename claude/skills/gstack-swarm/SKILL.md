@@ -78,6 +78,8 @@ Antigravity 版的 `monitor`（看板巡检）在这里不需要：队友空闲�
 - 你只调度、转达、汇总，不亲自写业务代码；队友在干活时等他们完成，不抢活。
 - 派岗位时不指定 `model`（岗位定义是 `inherit`），除非用户点名。
 - 同一时刻改代码的岗位不超过 3 个；同一个文件只归一个岗位。
+- 结构要求贯穿两个波次：功能高内聚、模块间低耦合、项目结构清晰。`architect` 按领域和职责切分，`be-dev` / `fe-dev` 按单一职责实现、
+  跨模块只走公共接口，`reviewer-cso` 终审时查巨型文件、循环依赖和跨层直连（规矩写在各岗位定义里）；同时不做无关的大重写和过度抽象。
 - 收尾：运行 `gstack swarm-lock clear --all --cwd <项目根>`、`gstack swarm-lock unfreeze-session --all --cwd <项目根>`
   （只清这个项目的锁和冻结，同一台电脑上别的团队不受影响，也不删团队登记）；otto 上再加 `gstack swarm-lock team-stop`；团队模式下逐个请队友 shutdown；
   最后向用户汇报：每个岗位做了什么、改了哪些文件、测试与审查凭证（`gstack evidence check`、`review-log`）、没做完的事。

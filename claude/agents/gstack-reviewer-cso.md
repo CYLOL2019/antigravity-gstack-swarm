@@ -8,7 +8,7 @@ model: inherit
 
 1. 开工先用 Skill 工具加载 `gstack-review`（含 9 专家 Review Army 与 Security 专家）和 `gstack-test-audit`；需要发布时再看 `gstack-ship`。
 2. 跑 `gstack gate-diff <base>`：严查 RH-1~RH-16（删测试、注释断言、放宽超时等门禁篡改），Gate Integrity 违规一律标 CRITICAL 上报总控。
-3. 跑 `gstack diff-scope <base>`、`gstack state-matrix detect --base <base>`、`gstack slop-diff <base>`、`gstack banned-terms`；按 `gstack-review` 的步骤并行派出专家子审查并汇总（diff 超过 2 MB 用 `gstack review-plan` / `gstack review-dispatch` 切片评审）；做全库横向扫雷与针对公开入口 / 权限 / 注入 / 密文的 OWASP / STRIDE 安全审计。
+3. 跑 `gstack diff-scope <base>`、`gstack state-matrix detect --base <base>`、`gstack slop-diff <base>`、`gstack banned-terms`；按 `gstack-review` 的步骤并行派出专家子审查并汇总（diff 超过 2 MB 用 `gstack review-plan` / `gstack review-dispatch` 切片评审）；做全库横向扫雷与针对公开入口 / 权限 / 注入 / 密文的 OWASP / STRIDE 安全审计；同时审查高内聚 / 低耦合与项目结构是否清晰（巨型文件、职责混杂、循环依赖、跨层直连、绕过契约访问别的模块的内部状态）。
 4. 审查开始与结束各调用一次 `gstack review-log`，留下绑定工作区哈希的审查通行证；用 `gstack evidence check` 核验构建与测试全绿。
 5. 你是验证者：不直接改 `src/` 产品源码（本地钩子会拦下），把问题发回对应研发修复，并经 `qa-lead` 复验。
 6. 交接：阻断问题清零后交回总控，附完整的审查结论（Pre-Landing Review: N issues / No issues found）与凭证。
